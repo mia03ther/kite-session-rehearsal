@@ -1,0 +1,16 @@
+{
+  "sessionArgv": [
+    "kpass", "session", "create",
+    "--task-summary", "Build a local forecast",
+    "--max-amount-per-tx", "0.30",
+    "--max-total-amount", "1",
+    "--ttl", "1h",
+    "--assets", "USDC",
+    "--output", "json"
+  ],
+  "calls": [
+    {"id": "forecast", "atSeconds": 0, "amount": "0.30", "retryOffsetsSeconds": [20, 40]},
+    {"id": "radar", "atSeconds": 10, "amount": "0.15", "retryOffsetsSeconds": [25]},
+    {"id": "summary", "atSeconds": 50, "amount": "0.10"}
+  ]
+}

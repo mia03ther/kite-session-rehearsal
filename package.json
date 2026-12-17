@@ -1,0 +1,13 @@
+{
+  "name": "kite-session-rehearsal",
+  "version": "0.1.0",
+  "description": "Offline rehearsal of Kite Passport spending sessions under delayed x402 retries.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "demo": "node src/cli.mjs examples/forecast.json"
+  },
+  "license": "Apache-2.0"
+}

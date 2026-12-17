@@ -1,0 +1,99 @@
+import { decimal, parseSession, PlanError, units } from './session.mjs';
+
+function checkFields(object, allowed, field) {
+  if (!object || typeof object !== 'object' || Array.isArray(object) ||
+      Object.keys(object).some(key => !allowed.includes(key))) {
+    throw new PlanError('Invalid or unknown fields in ' + field);
+  }
+}
+
+function schedule(calls) {
+  if (!Array.isArray(calls) || !calls.length) throw new PlanError('Provide at least one call');
+  const ids = new Set();
+  const events = [];
+  for (const [index, call] of calls.entries()) {
+    const field = 'calls[' + index + ']';
+    checkFields(call, ['id', 'atSeconds', 'amount', 'retryOffsetsSeconds'], field);
+    const { id, atSeconds, retryOffsetsSeconds = [] } = call;
+    if (typeof id !== 'string' || !/^[\w.-]{1,80}$/.test(id) || ids.has(id)) {
+      throw new PlanError(field + '.id must be a unique short label using letters, digits, dot, dash or underscore');
+    }
+    ids.add(id);
+    if (!Number.isSafeInteger(atSeconds) || atSeconds < 0 || !Array.isArray(retryOffsetsSeconds)) {
+      throw new PlanError(field + ' needs a nonnegative integer start and an optional array of retry offsets');
+    }
+    const amount = units(call.amount, field + '.amount');
+    events.push({ id, attempt: 1, atSeconds, amount });
+    let previous = 0;
+    for (const [retry, offset] of retryOffsetsSeconds.entries()) {
+      if (!Number.isSafeInteger(offset) || offset <= previous || !Number.isSafeInteger(atSeconds + offset)) {
+        throw new PlanError(field + ' requires increasing positive retry offsets within safe integer seconds');
+      }
+      events.push({ id, attempt: retry + 2, atSeconds: atSeconds + offset, amount });
+      previous = offset;
+    }
+  }
+  // Stable sorting preserves the original call order for simultaneous attempts.
+  return events.sort((a, b) => a.atSeconds - b.atSeconds);
+}
+
+function evaluate(events, limits) {
+  let demand = 0n;
+  let firstBlock = null;
+  for (const { id, attempt, atSeconds, amount } of events) {
+    if (!firstBlock) {
+      let reason;
+      if (atSeconds >= limits.ttlSeconds) reason = 'expired';
+      else if (amount > limits.perTransaction) reason = 'per-transaction';
+      else if (demand + amount > limits.total) reason = 'total';
+      if (reason) {
+        firstBlock = {
+          id, attempt, atSeconds, reason, amount: decimal(amount),
+          remainingBefore: decimal(limits.total - demand),
+        };
+      }
+    }
+    // Demand includes every planned attempt, even after the first blocked one.
+    demand += amount;
+  }
+  return { fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand), firstBlock };
+}
+
+function retryBudget(events, limits) {
+  let spare = limits.total;
+  let expired = 0;
+  const prices = [];
+  for (const event of events) {
+    if (event.attempt === 1) spare -= event.amount;
+    else if (event.atSeconds >= limits.ttlSeconds) expired++;
+    else prices.push(event.amount);
+  }
+  const headroom = decimal(spare);
+  // If the k most expensive in-window retries fit, every k-retry subset fits.
+  prices.sort((a, b) => a === b ? 0 : a > b ? -1 : 1);
+  let guaranteedCount = 0;
+  for (const price of prices) {
+    if (price > spare) break;
+    spare -= price;
+    guaranteedCount++;
+  }
+  return { headroom, inWindow: prices.length, expired, guaranteedCount };
+}
+
+export function rehearse(plan) {
+  checkFields(plan, ['sessionArgv', 'calls'], 'plan');
+  const limits = parseSession(plan.sessionArgv);
+  const events = schedule(plan.calls);
+  const baseline = evaluate(events.filter(event => event.attempt === 1), limits);
+  return {
+    asset: 'USDC',
+    limits: {
+      perTransaction: decimal(limits.perTransaction),
+      total: decimal(limits.total),
+      ttlSeconds: limits.ttlSeconds,
+    },
+    baseline,
+    withRetries: evaluate(events, limits),
+    retryBudget: baseline.fits ? retryBudget(events, limits) : null,
+  };
+}
