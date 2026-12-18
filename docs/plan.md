@@ -2,6 +2,8 @@
 
 A plan is a UTF-8 JSON object with exactly two fields, `sessionArgv` and `calls`. Use a [complete example](../examples/forecast.json) as a starting point.
 
+Keys must be unique within each object. For example, `"amount"` and `"a\u006dount"` name the same field after JSON decoding. If a call contains both, the CLI exits with code 2 and prints no report. This prevents a second price or start time from silently replacing the first. Separate calls can use the same field names.
+
 ## Session arguments
 
 Supply one string per token, beginning with `["kpass", "session", "create"]` or `["kpass", "agent:session", "create"]`. Follow these with flag and value pairs. Unknown or repeated flags fail validation. No quoting, command substitution or environment expansion happens inside these strings.

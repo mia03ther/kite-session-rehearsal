@@ -5,6 +5,20 @@ import { PlanError } from './session.mjs';
 
 const usage = 'Usage: node src/cli.mjs <plan.json | -> [--json]';
 
+// In valid JSON every colon outside a string separates one key from its value.
+// JSON.parse keeps only the last value for each decoded key, so a duplicate
+// (including one spelled with Unicode escapes) reduces the parsed field count.
+function countSourceFields(text) {
+  let count = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    if (inString && text[i] === '\\') i++;
+    else if (text[i] === '"') inString = !inString;
+    else if (!inString && text[i] === ':') count++;
+  }
+  return count;
+}
+
 function readPlan(file) {
   let input;
   try {
@@ -14,7 +28,11 @@ function readPlan(file) {
   }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(input);
-    return JSON.parse(text, (_key, value, context) => {
+    let fields = 0;
+    const plan = JSON.parse(text, (_key, value, context) => {
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        fields += Object.keys(value).length;
+      }
       // Only seconds are numeric in this format. A fractional token can round
       // to an integer during parsing and move an attempt across the TTL.
       if (typeof value === 'number') {
@@ -25,6 +43,8 @@ function readPlan(file) {
       }
       return value;
     });
+    if (fields !== countSourceFields(text)) throw new PlanError('Duplicate JSON field in plan');
+    return plan;
   } catch (error) {
     if (error instanceof PlanError) throw error;
     throw new PlanError('Expected a UTF-8 JSON plan');

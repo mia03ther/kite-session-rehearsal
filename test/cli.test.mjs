@@ -61,3 +61,26 @@ test('fractional times cannot round across an expiry or underflow to zero', () =
     assert.equal(result.stdout, '');
   }
 });
+
+test('duplicate JSON keys cannot hide an over-limit price, expiry or entire schedule', () => {
+  const forecast = readFileSync(new URL('../examples/forecast.json', import.meta.url), 'utf8');
+  for (const input of [
+    forecast.replace('"amount": "0.30"', '"amount": "0.31", "a\\u006dount": "0.01"'),
+    forecast.replace('"atSeconds": 0', '"atSeconds": 3600, "atSeconds": 0'),
+    forecast.replace('"calls":', '"calls": [{"id":"private-fixture"}], "calls":'),
+  ]) {
+    const { status, stdout, stderr } = run(['-', '--json'], input);
+    assert.equal(status, 2);
+    assert.equal(stdout, '');
+    assert.equal(stderr.trim(), 'Duplicate JSON field in plan');
+  }
+});
+
+test('colons, quotes and backslashes in a label are data, and each call has its own fields', () => {
+  const plan = JSON.parse(example);
+  plan.sessionArgv[plan.sessionArgv.indexOf('--task-summary') + 1] = 'C:\\local "amount": "0.01"\\';
+  const result = run(['-', '--json'], JSON.stringify(plan));
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout, run(['-', '--json'], example).stdout);
+});
