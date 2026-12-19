@@ -59,25 +59,50 @@ function evaluate(events, limits) {
   return { fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand), firstBlock };
 }
 
-function retryBudget(events, limits) {
+// The baseline fits and every retry has its original price. Only the money
+// left after reserving all first attempts is available to scheduled retries.
+function reserveFirstAttempts(retries, available) {
+  let admitted = 0;
+  let firstSkipped = null;
+  for (const { id, attempt, atSeconds, amount } of retries) {
+    if (amount > available) {
+      firstSkipped ??= {
+        id, attempt, atSeconds, amount: decimal(amount), availableBefore: decimal(available),
+      };
+      continue;
+    }
+    available -= amount;
+    admitted++;
+  }
+  return {
+    admitted, skippedForBudget: retries.length - admitted, remaining: decimal(available), firstSkipped,
+  };
+}
+
+function analyzeRetries(events, limits) {
   let spare = limits.total;
   let expired = 0;
-  const prices = [];
+  const retries = [];
   for (const event of events) {
     if (event.attempt === 1) spare -= event.amount;
     else if (event.atSeconds >= limits.ttlSeconds) expired++;
-    else prices.push(event.amount);
+    else retries.push(event);
   }
   const headroom = decimal(spare);
+  // Simulate the schedule in time order before sorting the local list by cost.
+  const protectedRetries = reserveFirstAttempts(retries, spare);
   // If the k most expensive in-window retries fit, every k-retry subset fits.
-  prices.sort((a, b) => a === b ? 0 : a > b ? -1 : 1);
+  retries.sort((a, b) => a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1);
   let guaranteedCount = 0;
-  for (const price of prices) {
-    if (price > spare) break;
-    spare -= price;
+  for (const { amount } of retries) {
+    if (amount > spare) break;
+    spare -= amount;
     guaranteedCount++;
   }
-  return { headroom, inWindow: prices.length, expired, guaranteedCount };
+  return {
+    retryBudget: { headroom, inWindow: retries.length, expired, guaranteedCount },
+    protectedRetries,
+  };
 }
 
 export function rehearse(plan) {
@@ -94,6 +119,6 @@ export function rehearse(plan) {
     },
     baseline,
     withRetries: evaluate(events, limits),
-    retryBudget: baseline.fits ? retryBudget(events, limits) : null,
+    ...(baseline.fits ? analyzeRetries(events, limits) : { retryBudget: null, protectedRetries: null }),
   };
 }

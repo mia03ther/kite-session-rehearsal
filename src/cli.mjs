@@ -32,7 +32,7 @@ function readPlan(file) {
 }
 
 function summary(report) {
-  const { limits, baseline, withRetries, retryBudget } = report;
+  const { limits, baseline, withRetries, retryBudget, protectedRetries } = report;
   const lines = [
     'Kite Passport | offline x402 session rehearsal',
     'USDC limits: ' + limits.perTransaction + ' per transaction, ' + limits.total +
@@ -47,10 +47,22 @@ function summary(report) {
         's (' + block.reason + '), requested ' + block.amount + ', remaining ' + block.remainingBefore);
     }
   }
-  if (retryBudget) {
-    lines.push('After baseline: ' + retryBudget.headroom + ' USDC available. Budget covers any ' +
-      retryBudget.guaranteedCount + ' of ' + retryBudget.inWindow + ' in-window retries. ' +
-      retryBudget.expired + ' outside the session.');
+  if (protectedRetries) {
+    const { headroom, inWindow, expired, guaranteedCount } = retryBudget;
+    const { admitted, skippedForBudget, remaining, firstSkipped } = protectedRetries;
+    lines.push('First attempts reserved: ' + baseline.attempts + ' of ' + baseline.attempts +
+      '. Retry budget: ' + headroom + ' USDC.');
+    if (inWindow > 0) {
+      lines.push('Worst-case retry coverage: ' + guaranteedCount + ' of ' + inWindow + ' in-window retries.');
+    }
+    lines.push(inWindow + expired === 0 ? 'No retries scheduled.' :
+      'Retries in time order: ' + admitted + ' admitted, ' + skippedForBudget +
+      ' skipped for budget, ' + expired + ' expired, ' + remaining + ' USDC left.');
+    if (firstSkipped) {
+      lines.push('  First skipped retry: ' + firstSkipped.id + ' #' + firstSkipped.attempt +
+        ' at +' + firstSkipped.atSeconds + 's, requested ' + firstSkipped.amount +
+        ', available for retries ' + firstSkipped.availableBefore);
+    }
   }
   return lines.join('\n');
 }
