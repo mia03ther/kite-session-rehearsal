@@ -1,0 +1,15 @@
+{
+  "sessionArgv": [
+    "kpass", "session", "create",
+    "--task-summary", "Publish a weather bulletin",
+    "--max-amount-per-tx", "0.30",
+    "--max-total-amount", "0.80",
+    "--ttl", "1h",
+    "--assets", "USDC"
+  ],
+  "calls": [
+    {"id": "forecast", "atSeconds": 0, "amount": "0.30", "retryOffsetsSeconds": [1]},
+    {"id": "radar", "atSeconds": 0, "amount": "0.10", "retryOffsetsSeconds": [2]},
+    {"id": "bulletin", "atSeconds": 5, "amount": "0.30"}
+  ]
+}

@@ -29,6 +29,16 @@ Both plans have a 1 USDC total limit and a 0.30 USDC per-transaction limit. In t
 
 After reserving 0.55 USDC for the original calls, 0.45 remains. In the second plan, any one retry fits. A forecast retry plus a radar retry also fits, but two forecast retries need 0.60 USDC. That is why `retryBudget.guaranteedCount` is 1 even though some pairs fit. This bound only considers retries inside the session window.
 
+### Can a retry prevent a later call from starting?
+
+```sh
+node src/cli.mjs examples/reserve-first.json
+```
+
+In [this example](examples/reserve-first.json), two early retries use up the 0.80 USDC session. The first bulletin request at +5s is blocked. Reserving 0.70 USDC for all three first attempts leaves 0.10 for retries. Skipping the 0.30 forecast retry at +1s lets the 0.10 radar retry and the bulletin both fit.
+
+The `protectedRetries` field in the JSON report shows this alternative schedule. The CLI still exits with code 1 because the original plan exceeds the limit. No plan or session is modified.
+
 ## Use a plan
 
 Copy either example into a local file. Keep sensitive plans in the ignored `local/` folder and use non-sensitive labels for call IDs because the report includes them.

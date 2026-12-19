@@ -41,3 +41,18 @@ For a call at 5 seconds, offsets `[5, 10]` create attempts at 5, 10 and 15 secon
 If the baseline fits, subtract its total and sort in-window retry prices from highest to lowest. The largest affordable prefix gives `guaranteedCount`. Every subset of that size costs at most the prefix. If a longer prefix exists and exceeds the budget, it is a counterexample for the next size. This is a conservative bound over arbitrary subsets, independent of whether a particular retry policy can generate every subset.
 
 Expired retries are counted separately. A blocked baseline gives `retryBudget: null`. For N attempts, time is O(N log N) and memory is O(N). Tests compare the bound against all subsets of a small schedule at every cent of headroom.
+
+## Reserving first attempts
+
+`protectedRetries` simulates a policy that sets aside the cost of every first attempt at the start of the session. A failed baseline gives `protectedRetries: null` because skipping every retry would still leave a blocked first attempt.
+
+Process in-window retries in timeline order, including the usual input-order tie break. Admit a retry when its price fits the unreserved balance. Otherwise skip it and continue to the next retry. The original price already passed the per-transaction check. Attempts at or after expiry are excluded and counted in `retryBudget.expired`.
+
+| Field | Meaning |
+| --- | --- |
+| `admitted` | Retries that fit in this order |
+| `skippedForBudget` | In-window retries skipped to protect first attempts |
+| `remaining` | USDC left after all first attempts and admitted retries |
+| `firstSkipped` | First budget skip with call ID, attempt, time, price and `availableBefore` in unreserved USDC, or `null` if none |
+
+The two counts sum to `retryBudget.inWindow`. A costly retry can use funds that would cover several cheaper retries later. The result depends on the schedule and can exceed `guaranteedCount`, which is a bound for arbitrary subsets. The comparison leaves `withRetries` and the process exit code unchanged.
