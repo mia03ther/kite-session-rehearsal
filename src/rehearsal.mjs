@@ -39,8 +39,10 @@ function schedule(calls) {
 
 function evaluate(events, limits) {
   let demand = 0n;
+  let largest = 0n;
   let firstBlock = null;
   for (const { id, attempt, atSeconds, amount } of events) {
+    if (amount > largest) largest = amount;
     if (!firstBlock) {
       let reason;
       if (atSeconds >= limits.ttlSeconds) reason = 'expired';
@@ -56,7 +58,14 @@ function evaluate(events, limits) {
     // Demand includes every planned attempt, even after the first blocked one.
     demand += amount;
   }
-  return { fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand), firstBlock };
+  // Events are chronological. Subtract before adding one to stay within safe
+  // integers even when the last attempt is at Number.MAX_SAFE_INTEGER.
+  const shortfall = {
+    perTransaction: decimal(largest > limits.perTransaction ? largest - limits.perTransaction : 0n),
+    total: decimal(demand > limits.total ? demand - limits.total : 0n),
+    ttlSeconds: Math.max(0, events.at(-1).atSeconds - limits.ttlSeconds + 1),
+  };
+  return { fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand), firstBlock, shortfall };
 }
 
 function retryBudget(events, limits) {

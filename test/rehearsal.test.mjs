@@ -47,6 +47,24 @@ test('exact limits fit and a single extra micro-USDC exceeds the total', () => {
   assert.equal(withRetries.firstBlock.reason, 'total');
 });
 
+test('reports all three gaps even when the first block hides later limits', () => {
+  const input = plan(
+    { id: 'a', atSeconds: 0, amount: '0.500001' },
+    { id: 'b', atSeconds: 1, amount: '0.7', retryOffsetsSeconds: [3599] },
+  );
+  const { baseline, withRetries } = rehearse(input);
+  assert.equal(withRetries.firstBlock.id, 'a');
+  assert.deepEqual(baseline.shortfall, { perTransaction: '0.2', total: '0.200001', ttlSeconds: 0 });
+  assert.deepEqual(withRetries.shortfall, { perTransaction: '0.2', total: '0.900001', ttlSeconds: 1 });
+});
+
+test('exact caps and the last valid second have zero gaps', () => {
+  const input = plan({ id: 'a', atSeconds: 0, amount: '0.5', retryOffsetsSeconds: [3599] });
+  assert.deepEqual(rehearse(input).withRetries.shortfall, { perTransaction: '0', total: '0', ttlSeconds: 0 });
+  input.calls[0].retryOffsetsSeconds = [Number.MAX_SAFE_INTEGER];
+  assert.equal(rehearse(input).withRetries.shortfall.ttlSeconds, Number.MAX_SAFE_INTEGER - 3599);
+});
+
 test('checks the per-transaction cap independently of remaining budget', () => {
   const input = plan({ id: 'forecast', atSeconds: 0, amount: '0.500001' });
   assert.equal(rehearse(input).baseline.firstBlock.reason, 'per-transaction');

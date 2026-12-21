@@ -45,6 +45,9 @@ function summary(report) {
     if (block) {
       lines.push('  First block: ' + block.id + ' #' + block.attempt + ' at +' + block.atSeconds +
         's (' + block.reason + '), requested ' + block.amount + ', remaining ' + block.remainingBefore);
+      const gap = scenario.shortfall;
+      lines.push('  Full schedule shortfall: ' + gap.perTransaction + ' USDC per transaction, ' +
+        gap.total + ' USDC total, ' + gap.ttlSeconds + 's lifetime');
     }
   }
   if (retryBudget) {

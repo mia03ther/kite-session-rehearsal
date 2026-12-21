@@ -33,6 +33,14 @@ For a call at 5 seconds, offsets `[5, 10]` create attempts at 5, 10 and 15 secon
 
 ## Reading a report
 
+Both scenarios report a `shortfall` across the entire schedule, including attempts
+after the first block. `perTransaction` is the excess of the largest price over
+the single-payment cap. `total` is the excess of all demand over the total cap.
+Both are decimal USDC strings. `ttlSeconds` measures the additional whole seconds
+needed to include the final attempt. At expiry itself the gap is one second.
+Each gap is zero when its limit is sufficient. These are independent diagnostics.
+They do not change any limits or guarantee that a larger session is available.
+
 1. Expand attempts and sort them by time, breaking ties by call order in the input.
 2. Evaluate the first attempt for each call, then independently evaluate all attempts. Both simulations start with the full session budget.
 3. For each attempt, check expiry first, then the individual limit, then the remaining total. An attempt at exactly the expiry second is outside the window. An amount equal to either monetary limit fits.
