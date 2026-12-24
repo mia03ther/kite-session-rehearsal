@@ -33,6 +33,14 @@ For a call at 5 seconds, offsets `[5, 10]` create attempts at 5, 10 and 15 secon
 
 ## Reading a report
 
+For a session that is already running, `maxStartDelaySeconds` gives the largest
+whole-second delay you can add to every start time while keeping that scenario
+within all limits. Retry offsets stay fixed. A value of 0 means start now.
+A blocked scenario returns `null` because waiting cannot fix it. For a 60-second
+session with a last call at +40s and a retry at +55s, the baseline can wait
+19 seconds and the retry schedule can wait 4. This assumes fixed prices and
+no other use of the session.
+
 Both scenarios report a `shortfall` across the entire schedule, including attempts
 after the first block. `perTransaction` is the excess of the largest price over
 the single-payment cap. `total` is the excess of all demand over the total cap.
@@ -40,6 +48,12 @@ Both are decimal USDC strings. `ttlSeconds` measures the additional whole second
 needed to include the final attempt. At expiry itself the gap is one second.
 Each gap is zero when its limit is sufficient. These are independent diagnostics.
 They do not change any limits or guarantee that a larger session is available.
+
+Each scenario lists any required caps outside this simulator's input range in
+`unrepresentableLimits`. A total above 30 whole digits exceeds `--max-total-amount`.
+An attempt at the largest safe integer second requires a `--ttl` one second
+beyond that range. The numerical gaps remain exact in either case. An empty
+list describes format compatibility only and says nothing about live approval.
 
 1. Expand attempts and sort them by time, breaking ties by call order in the input.
 2. Evaluate the first attempt for each call, then independently evaluate all attempts. Both simulations start with the full session budget.

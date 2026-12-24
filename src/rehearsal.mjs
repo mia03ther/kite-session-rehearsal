@@ -1,4 +1,4 @@
-import { decimal, parseSession, PlanError, units } from './session.mjs';
+import { decimal, maxSessionUnits, parseSession, PlanError, units } from './session.mjs';
 
 function checkFields(object, allowed, field) {
   if (!object || typeof object !== 'object' || Array.isArray(object) ||
@@ -65,7 +65,16 @@ function evaluate(events, limits) {
     total: decimal(demand > limits.total ? demand - limits.total : 0n),
     ttlSeconds: Math.max(0, events.at(-1).atSeconds - limits.ttlSeconds + 1),
   };
-  return { fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand), firstBlock, shortfall };
+  // An exact gap can still require a limit outside the plan format.
+  const unrepresentableLimits = [];
+  if (demand > maxSessionUnits) unrepresentableLimits.push('--max-total-amount');
+  if (events.at(-1).atSeconds === Number.MAX_SAFE_INTEGER) unrepresentableLimits.push('--ttl');
+  return {
+    fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand),
+    firstBlock, shortfall, unrepresentableLimits,
+    // Shifting every attempt equally preserves order and prices. Expiry is exclusive.
+    maxStartDelaySeconds: firstBlock ? null : limits.ttlSeconds - 1 - events.at(-1).atSeconds,
+  };
 }
 
 function retryBudget(events, limits) {

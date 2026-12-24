@@ -48,6 +48,11 @@ function summary(report) {
       const gap = scenario.shortfall;
       lines.push('  Full schedule shortfall: ' + gap.perTransaction + ' USDC per transaction, ' +
         gap.total + ' USDC total, ' + gap.ttlSeconds + 's lifetime');
+      if (scenario.unrepresentableLimits.length) {
+        lines.push('  Required limits exceed the plan format: ' + scenario.unrepresentableLimits.join(', '));
+      }
+    } else {
+      lines.push('  Maximum extra start delay: ' + scenario.maxStartDelaySeconds + 's');
     }
   }
   if (retryBudget) {
