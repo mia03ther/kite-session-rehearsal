@@ -24,7 +24,12 @@ test('budget guarantee agrees with every subset of a small retry schedule', () =
       .filter(set => set.reduce((sum, price) => sum + price, 0) > spare)
       .map(set => set.length);
     const expected = blockedSizes.length ? Math.min(...blockedSizes) - 1 : cents.length;
-    assert.equal(rehearse(plan).retryBudget.guaranteedCount, expected, 'spare cents ' + spare);
+    const budget = rehearse(plan).retryBudget;
+    assert.equal(budget.guaranteedCount, expected, 'spare cents ' + spare);
+    const nextCosts = subsets.filter(set => set.length === expected + 1)
+      .map(set => set.reduce((sum, price) => sum + price, 0));
+    const gap = nextCosts.length ? String((Math.max(...nextCosts) - spare) / 100) : null;
+    assert.equal(budget.nextGuaranteeShortfall, gap, 'spare cents ' + spare);
   }
 });
 
@@ -33,11 +38,23 @@ test('an expired retry is excluded from the budget guarantee', () => {
   plan.calls[0].retryOffsetsSeconds.push(3600);
   const report = rehearse(plan);
   assert.equal(report.withRetries.firstBlock.reason, 'expired');
-  assert.deepEqual(report.retryBudget, { headroom: '0.45', inWindow: 2, expired: 1, guaranteedCount: 2 });
+  assert.deepEqual(report.retryBudget, { headroom: '0.45', inWindow: 2, expired: 1, guaranteedCount: 2, nextGuaranteeShortfall: null });
 });
 
 test('there is no retry guarantee if the original calls already fail', () => {
   const plan = example();
   plan.calls[0].amount = '0.300001';
   assert.equal(rehearse(plan).retryBudget, null);
+});
+
+test('one micro-USDC unlocks the next guarantee without counting expired retries', () => {
+  const plan = example();
+  const index = plan.sessionArgv.indexOf('--max-total-amount') + 1;
+  plan.sessionArgv[index] = '0.999999';
+  plan.calls[0].retryOffsetsSeconds.push(3600);
+  const { retryBudget } = rehearse(plan);
+  assert.equal(retryBudget.guaranteedCount, 1);
+  assert.equal(retryBudget.nextGuaranteeShortfall, '0.000001');
+  plan.sessionArgv[index] = '1';
+  assert.equal(rehearse(plan).retryBudget.nextGuaranteeShortfall, null);
 });

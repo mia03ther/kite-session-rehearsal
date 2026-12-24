@@ -95,7 +95,10 @@ function retryBudget(events, limits) {
     spare -= price;
     guaranteedCount++;
   }
-  return { headroom, inWindow: prices.length, expired, guaranteedCount };
+  // The first unaffordable prefix determines the next worst-case guarantee.
+  const nextGuaranteeShortfall = guaranteedCount === prices.length
+    ? null : decimal(prices[guaranteedCount] - spare);
+  return { headroom, inWindow: prices.length, expired, guaranteedCount, nextGuaranteeShortfall };
 }
 
 export function rehearse(plan) {

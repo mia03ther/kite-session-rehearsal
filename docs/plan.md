@@ -60,6 +60,8 @@ list describes format compatibility only and says nothing about live approval.
 3. For each attempt, check expiry first, then the individual limit, then the remaining total. An attempt at exactly the expiry second is outside the window. An amount equal to either monetary limit fits.
 4. Save the first block with its one-based attempt number and budget immediately beforehand. `totalDemand` includes every requested amount, even when blocked. It does not describe funds transferred.
 
+When the baseline fits, `retryBudget.nextGuaranteeShortfall` gives the extra total budget in USDC needed to guarantee any one additional in-window retry beyond the current guaranteed count. It is null when all in-window retries fit, including when there are none. It excludes expired retries. For retry prices of 0.10, 0.07 and 0.03 with 0.15 spare, any one fits. Guaranteeing any two requires 0.02 more, even though the cheapest pair already fits. The gap is mathematical and may exceed the supported session limit.
+
 If the baseline fits, subtract its total and sort in-window retry prices from highest to lowest. The largest affordable prefix gives `guaranteedCount`. Every subset of that size costs at most the prefix. If a longer prefix exists and exceeds the budget, it is a counterexample for the next size. This is a conservative bound over arbitrary subsets, independent of whether a particular retry policy can generate every subset.
 
 Expired retries are counted separately. A blocked baseline gives `retryBudget: null`. For N attempts, time is O(N log N) and memory is O(N). Tests compare the bound against all subsets of a small schedule at every cent of headroom.

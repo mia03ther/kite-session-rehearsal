@@ -38,6 +38,24 @@ test('the failing example reports the first blocked retry on stdin and by path',
   assert.doesNotMatch(piped.stdout, /Build a local forecast/);
 });
 
+test('funding one more guaranteed retry can still leave the full plan over budget', () => {
+  const plan = JSON.parse(example);
+  const total = plan.sessionArgv.indexOf('--max-total-amount') + 1;
+  for (const [limit, count, status] of [['1', 1, 1], ['1.15', 2, 1], ['1.30', 3, 0]]) {
+    plan.sessionArgv[total] = limit;
+    const input = JSON.stringify(plan);
+    const text = run(['-'], input);
+    const json = run(['-', '--json'], input);
+    assert.equal(text.status, status);
+    assert.equal(json.status, status);
+    const { retryBudget } = JSON.parse(json.stdout);
+    assert.equal(retryBudget.guaranteedCount, count);
+    assert.equal(retryBudget.nextGuaranteeShortfall, count === 3 ? null : '0.15');
+    if (count === 3) assert.doesNotMatch(text.stdout, /One more guaranteed/);
+    else assert.match(text.stdout, /One more guaranteed in-window retry requires 0[.]15 USDC/);
+  }
+});
+
 test('bad input exits 2, without output or an echo of the plan', () => {
   for (const input of ['{"private-fixture":', Buffer.from([0xc3, 0x28]),
     example.replace('--ttl', '--private-fixture')]) {
