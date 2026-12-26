@@ -26,6 +26,9 @@ test('budget guarantee agrees with every subset of a small retry schedule', () =
     const expected = blockedSizes.length ? Math.min(...blockedSizes) - 1 : cents.length;
     const budget = rehearse(plan).retryBudget;
     assert.equal(budget.guaranteedCount, expected, 'spare cents ' + spare);
+    const affordable = subsets.filter(set => set.reduce((sum, price) => sum + price, 0) <= spare);
+    assert.equal(budget.maxAffordableCount, Math.max(...affordable.map(set => set.length)),
+      'best case with spare cents ' + spare);
     const nextCosts = subsets.filter(set => set.length === expected + 1)
       .map(set => set.reduce((sum, price) => sum + price, 0));
     const gap = nextCosts.length ? String((Math.max(...nextCosts) - spare) / 100) : null;
@@ -38,7 +41,7 @@ test('an expired retry is excluded from the budget guarantee', () => {
   plan.calls[0].retryOffsetsSeconds.push(3600);
   const report = rehearse(plan);
   assert.equal(report.withRetries.firstBlock.reason, 'expired');
-  assert.deepEqual(report.retryBudget, { headroom: '0.45', inWindow: 2, expired: 1, guaranteedCount: 2, nextGuaranteeShortfall: null, nextGuaranteeRepresentable: null });
+  assert.deepEqual(report.retryBudget, { headroom: '0.45', inWindow: 2, expired: 1, guaranteedCount: 2, maxAffordableCount: 2, nextGuaranteeShortfall: null, nextGuaranteeRepresentable: null });
 });
 
 test('there is no retry guarantee if the original calls already fail', () => {
@@ -57,4 +60,21 @@ test('one micro-USDC unlocks the next guarantee without counting expired retries
   assert.equal(retryBudget.nextGuaranteeShortfall, '0.000001');
   plan.sessionArgv[index] = '1';
   assert.equal(rehearse(plan).retryBudget.nextGuaranteeShortfall, null);
+});
+
+test('an expired cheap retry cannot inflate the best case or displace a first attempt', () => {
+  const plan = example();
+  plan.calls = [
+    { id: 'large', amount: '0.3', atSeconds: 0, retryOffsetsSeconds: [1] },
+    { id: 'small', amount: '0.000001', atSeconds: 3598, retryOffsetsSeconds: [1, 2] },
+  ];
+  const index = plan.sessionArgv.indexOf('--max-total-amount') + 1;
+  plan.sessionArgv[index] = '0.300003';
+  const report = rehearse(plan);
+  assert.equal(report.retryBudget.expired, 1);
+  assert.equal(report.retryBudget.guaranteedCount, 0);
+  assert.equal(report.retryBudget.maxAffordableCount, 1);
+  assert.equal(report.withRetries.firstBlock.id, 'large');
+  plan.sessionArgv[index] = '0.300001';
+  assert.equal(rehearse(plan).retryBudget.maxAffordableCount, 0);
 });

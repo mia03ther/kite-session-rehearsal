@@ -66,6 +66,12 @@ six-decimal limit, false if it exceeds that limit, and null when no additional
 in-window retry remains. A single extra guarantee may still fit even when the
 full schedule exceeds the format limit.
 
+The best-case bound `retryBudget.maxAffordableCount` counts the cheapest
+in-window retries that fit after reserving every first attempt. For example,
+with 0.45 USDC spare and retry prices 0.30, 0.30 and 0.15, any single retry
+fits. Two fit only if one costs 0.15. The CLI highlights this difference.
+This calculation does not change the scheduled order, exit status or retry policy.
+
 If the baseline fits, subtract its total and sort in-window retry prices from highest to lowest. The largest affordable prefix gives `guaranteedCount`. Every subset of that size costs at most the prefix. If a longer prefix exists and exceeds the budget, it is a counterexample for the next size. This is a conservative bound over arbitrary subsets, independent of whether a particular retry policy can generate every subset.
 
 Expired retries are counted separately. A blocked baseline gives `retryBudget: null`. For N attempts, time is O(N log N) and memory is O(N). Tests compare the bound against all subsets of a small schedule at every cent of headroom.

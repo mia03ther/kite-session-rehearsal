@@ -35,6 +35,9 @@ test('the failing example reports the first blocked retry on stdin and by path',
     id: 'forecast', attempt: 3, atSeconds: 40, reason: 'total', amount: '0.3', remainingBefore: '0.1',
   });
   assert.equal(report.retryBudget.guaranteedCount, 1);
+  assert.equal(report.retryBudget.maxAffordableCount, 2);
+  const summary = run(['-'], example);
+  assert.match(summary.stdout, /Cheapest combination fits 2 in-window retries/);
   assert.doesNotMatch(piped.stdout, /Build a local forecast/);
 });
 

@@ -89,6 +89,15 @@ function retryBudget(events, limits) {
   const headroom = decimal(spare);
   // If the k most expensive in-window retries fit, every k-retry subset fits.
   prices.sort((a, b) => a === b ? 0 : a > b ? -1 : 1);
+  // The cheapest k retries minimize cost for a given count. Walk the same
+  // sorted prices backwards without changing the chronological schedule.
+  let cheapestCost = 0n;
+  let maxAffordableCount = 0;
+  for (let i = prices.length - 1; i >= 0; i--) {
+    cheapestCost += prices[i];
+    if (cheapestCost > spare) break;
+    maxAffordableCount++;
+  }
   let guaranteedCount = 0;
   for (const price of prices) {
     if (price > spare) break;
@@ -98,7 +107,7 @@ function retryBudget(events, limits) {
   // The first unaffordable prefix determines the next worst-case guarantee.
   const gap = guaranteedCount === prices.length ? null : prices[guaranteedCount] - spare;
   return {
-    headroom, inWindow: prices.length, expired, guaranteedCount,
+    headroom, inWindow: prices.length, expired, guaranteedCount, maxAffordableCount,
     nextGuaranteeShortfall: gap === null ? null : decimal(gap),
     nextGuaranteeRepresentable: gap === null ? null : limits.total + gap <= maxSessionUnits,
   };

@@ -59,6 +59,10 @@ function summary(report) {
     lines.push('After baseline: ' + retryBudget.headroom + ' USDC available. Budget covers any ' +
       retryBudget.guaranteedCount + ' of ' + retryBudget.inWindow + ' in-window retries. ' +
       retryBudget.expired + ' outside the session.');
+    if (retryBudget.maxAffordableCount > retryBudget.guaranteedCount) {
+      lines.push('Cheapest combination fits ' + retryBudget.maxAffordableCount +
+        ' in-window ' + (retryBudget.maxAffordableCount === 1 ? 'retry' : 'retries') + ' (best case only).');
+    }
     if (retryBudget.nextGuaranteeRepresentable === false) {
       lines.push('Next retry guarantee exceeds the --max-total-amount format limit.');
     } else if (retryBudget.nextGuaranteeShortfall !== null) {
