@@ -1,4 +1,4 @@
-import { decimal, parseSession, PlanError, units } from './session.mjs';
+import { decimal, maxSessionUnits, parseSession, PlanError, units } from './session.mjs';
 
 function checkFields(object, allowed, field) {
   if (!object || typeof object !== 'object' || Array.isArray(object) ||
@@ -39,8 +39,10 @@ function schedule(calls) {
 
 function evaluate(events, limits) {
   let demand = 0n;
+  let largest = 0n;
   let firstBlock = null;
   for (const { id, attempt, atSeconds, amount } of events) {
+    if (amount > largest) largest = amount;
     if (!firstBlock) {
       let reason;
       if (atSeconds >= limits.ttlSeconds) reason = 'expired';
@@ -56,7 +58,23 @@ function evaluate(events, limits) {
     // Demand includes every planned attempt, even after the first blocked one.
     demand += amount;
   }
-  return { fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand), firstBlock };
+  // Events are chronological. Subtract before adding one to stay within safe
+  // integers even when the last attempt is at Number.MAX_SAFE_INTEGER.
+  const shortfall = {
+    perTransaction: decimal(largest > limits.perTransaction ? largest - limits.perTransaction : 0n),
+    total: decimal(demand > limits.total ? demand - limits.total : 0n),
+    ttlSeconds: Math.max(0, events.at(-1).atSeconds - limits.ttlSeconds + 1),
+  };
+  // An exact gap can still require a limit outside the plan format.
+  const unrepresentableLimits = [];
+  if (demand > maxSessionUnits) unrepresentableLimits.push('--max-total-amount');
+  if (events.at(-1).atSeconds === Number.MAX_SAFE_INTEGER) unrepresentableLimits.push('--ttl');
+  return {
+    fits: !firstBlock, attempts: events.length, totalDemand: decimal(demand),
+    firstBlock, shortfall, unrepresentableLimits,
+    // Shifting every attempt equally preserves order and prices. Expiry is exclusive.
+    maxStartDelaySeconds: firstBlock ? null : limits.ttlSeconds - 1 - events.at(-1).atSeconds,
+  };
 }
 
 function retryBudget(events, limits) {
@@ -71,13 +89,28 @@ function retryBudget(events, limits) {
   const headroom = decimal(spare);
   // If the k most expensive in-window retries fit, every k-retry subset fits.
   prices.sort((a, b) => a === b ? 0 : a > b ? -1 : 1);
+  // The cheapest k retries minimize cost for a given count. Walk the same
+  // sorted prices backwards without changing the chronological schedule.
+  let cheapestCost = 0n;
+  let maxAffordableCount = 0;
+  for (let i = prices.length - 1; i >= 0; i--) {
+    cheapestCost += prices[i];
+    if (cheapestCost > spare) break;
+    maxAffordableCount++;
+  }
   let guaranteedCount = 0;
   for (const price of prices) {
     if (price > spare) break;
     spare -= price;
     guaranteedCount++;
   }
-  return { headroom, inWindow: prices.length, expired, guaranteedCount };
+  // The first unaffordable prefix determines the next worst-case guarantee.
+  const gap = guaranteedCount === prices.length ? null : prices[guaranteedCount] - spare;
+  return {
+    headroom, inWindow: prices.length, expired, guaranteedCount, maxAffordableCount,
+    nextGuaranteeShortfall: gap === null ? null : decimal(gap),
+    nextGuaranteeRepresentable: gap === null ? null : limits.total + gap <= maxSessionUnits,
+  };
 }
 
 export function rehearse(plan) {

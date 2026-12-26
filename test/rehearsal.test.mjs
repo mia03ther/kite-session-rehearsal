@@ -47,6 +47,63 @@ test('exact limits fit and a single extra micro-USDC exceeds the total', () => {
   assert.equal(withRetries.firstBlock.reason, 'total');
 });
 
+test('reports all three gaps even when the first block hides later limits', () => {
+  const input = plan(
+    { id: 'a', atSeconds: 0, amount: '0.500001' },
+    { id: 'b', atSeconds: 1, amount: '0.7', retryOffsetsSeconds: [3599] },
+  );
+  const { baseline, withRetries } = rehearse(input);
+  assert.equal(withRetries.firstBlock.id, 'a');
+  assert.deepEqual(baseline.shortfall, { perTransaction: '0.2', total: '0.200001', ttlSeconds: 0 });
+  assert.deepEqual(withRetries.shortfall, { perTransaction: '0.2', total: '0.900001', ttlSeconds: 1 });
+});
+
+test('exact caps and the last valid second have zero gaps', () => {
+  const input = plan({ id: 'a', atSeconds: 0, amount: '0.5', retryOffsetsSeconds: [3599] });
+  assert.deepEqual(rehearse(input).withRetries.shortfall, { perTransaction: '0', total: '0', ttlSeconds: 0 });
+  input.calls[0].retryOffsetsSeconds = [Number.MAX_SAFE_INTEGER];
+  assert.equal(rehearse(input).withRetries.shortfall.ttlSeconds, Number.MAX_SAFE_INTEGER - 3599);
+});
+
+test('a one-unit shortfall can exceed both representable session limits', () => {
+  const cap = '9'.repeat(30) + '.999999';
+  const last = Number.MAX_SAFE_INTEGER;
+  const input = plan(
+    { id: 'large', atSeconds: 0, amount: '9'.repeat(30) + '.999998' },
+    { id: 'small', atSeconds: last - 1, amount: '0.000001', retryOffsetsSeconds: [1] },
+  );
+  for (const flag of ['--max-total-amount', '--max-amount-per-tx']) {
+    input.sessionArgv[input.sessionArgv.indexOf(flag) + 1] = cap;
+  }
+  input.sessionArgv[input.sessionArgv.indexOf('--ttl') + 1] = last + 's';
+  const { baseline, withRetries } = rehearse(input);
+  assert.equal(baseline.fits, true);
+  assert.deepEqual(baseline.unrepresentableLimits, []);
+  assert.deepEqual(withRetries.shortfall, { perTransaction: '0', total: '0.000001', ttlSeconds: 1 });
+  assert.deepEqual(withRetries.unrepresentableLimits, ['--max-total-amount', '--ttl']);
+});
+
+test('the maximum uniform delay fits exactly and one extra second expires', () => {
+  const input = plan(
+    { id: 'later', atSeconds: 40, amount: '0.1' },
+    { id: 'early', atSeconds: 5, amount: '0.2', retryOffsetsSeconds: [50] },
+  );
+  input.sessionArgv[input.sessionArgv.indexOf('--ttl') + 1] = '60s';
+  const result = rehearse(input);
+  assert.equal(result.baseline.maxStartDelaySeconds, 19);
+  assert.equal(result.withRetries.maxStartDelaySeconds, 4);
+  for (const call of input.calls) call.atSeconds += 4;
+  assert.equal(rehearse(input).withRetries.maxStartDelaySeconds, 0);
+  for (const call of input.calls) call.atSeconds++;
+  assert.equal(rehearse(input).withRetries.maxStartDelaySeconds, null);
+  assert.equal(rehearse(input).baseline.maxStartDelaySeconds, 14);
+});
+
+test('a budget block cannot be fixed by delaying the start', () => {
+  const input = plan({ id: 'a', atSeconds: 0, amount: '0.5', retryOffsetsSeconds: [1, 2] });
+  assert.equal(rehearse(input).withRetries.maxStartDelaySeconds, null);
+});
+
 test('checks the per-transaction cap independently of remaining budget', () => {
   const input = plan({ id: 'forecast', atSeconds: 0, amount: '0.500001' });
   assert.equal(rehearse(input).baseline.firstBlock.reason, 'per-transaction');

@@ -35,7 +35,28 @@ test('the failing example reports the first blocked retry on stdin and by path',
     id: 'forecast', attempt: 3, atSeconds: 40, reason: 'total', amount: '0.3', remainingBefore: '0.1',
   });
   assert.equal(report.retryBudget.guaranteedCount, 1);
+  assert.equal(report.retryBudget.maxAffordableCount, 2);
+  const summary = run(['-'], example);
+  assert.match(summary.stdout, /Cheapest combination fits 2 in-window retries/);
   assert.doesNotMatch(piped.stdout, /Build a local forecast/);
+});
+
+test('funding one more guaranteed retry can still leave the full plan over budget', () => {
+  const plan = JSON.parse(example);
+  const total = plan.sessionArgv.indexOf('--max-total-amount') + 1;
+  for (const [limit, count, status] of [['1', 1, 1], ['1.15', 2, 1], ['1.30', 3, 0]]) {
+    plan.sessionArgv[total] = limit;
+    const input = JSON.stringify(plan);
+    const text = run(['-'], input);
+    const json = run(['-', '--json'], input);
+    assert.equal(text.status, status);
+    assert.equal(json.status, status);
+    const { retryBudget } = JSON.parse(json.stdout);
+    assert.equal(retryBudget.guaranteedCount, count);
+    assert.equal(retryBudget.nextGuaranteeShortfall, count === 3 ? null : '0.15');
+    if (count === 3) assert.doesNotMatch(text.stdout, /One more guaranteed/);
+    else assert.match(text.stdout, /One more guaranteed in-window retry requires 0[.]15 USDC/);
+  }
 });
 
 test('bad input exits 2, without output or an echo of the plan', () => {
@@ -59,5 +80,28 @@ test('fractional times cannot round across an expiry or underflow to zero', () =
     assert.equal(result.status, 2);
     assert.match(result.stderr, /integer seconds/);
     assert.equal(result.stdout, '');
+  }
+});
+
+test('the next retry can fit the format even when the whole schedule cannot', () => {
+  const plan = JSON.parse(example);
+  const cap = '9'.repeat(30);
+  plan.sessionArgv[plan.sessionArgv.indexOf('--max-amount-per-tx') + 1] = cap + '.999999';
+  for (const [fraction, possible] of [['999996', true], ['999997', false]]) {
+    plan.sessionArgv[plan.sessionArgv.indexOf('--max-total-amount') + 1] =
+      cap + (possible ? '.999998' : '.999999');
+    plan.calls = [
+      { id: 'base', amount: cap + '.' + fraction, atSeconds: 0 },
+      { id: 'micro', amount: '0.000001', atSeconds: 1, retryOffsetsSeconds: [1, 2, 3] },
+    ];
+    const input = JSON.stringify(plan);
+    const report = JSON.parse(run(['-', '--json'], input).stdout);
+    assert.deepEqual(report.withRetries.unrepresentableLimits, ['--max-total-amount']);
+    assert.equal(report.retryBudget.nextGuaranteeShortfall, '0.000001');
+    assert.equal(report.retryBudget.nextGuaranteeRepresentable, possible);
+    const result = run(['-'], input);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.includes('One more guaranteed in-window retry requires'), possible);
+    assert.equal(result.stdout.includes('Next retry guarantee exceeds'), !possible);
   }
 });
