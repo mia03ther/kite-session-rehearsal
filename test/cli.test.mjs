@@ -79,3 +79,26 @@ test('fractional times cannot round across an expiry or underflow to zero', () =
     assert.equal(result.stdout, '');
   }
 });
+
+test('the next retry can fit the format even when the whole schedule cannot', () => {
+  const plan = JSON.parse(example);
+  const cap = '9'.repeat(30);
+  plan.sessionArgv[plan.sessionArgv.indexOf('--max-amount-per-tx') + 1] = cap + '.999999';
+  for (const [fraction, possible] of [['999996', true], ['999997', false]]) {
+    plan.sessionArgv[plan.sessionArgv.indexOf('--max-total-amount') + 1] =
+      cap + (possible ? '.999998' : '.999999');
+    plan.calls = [
+      { id: 'base', amount: cap + '.' + fraction, atSeconds: 0 },
+      { id: 'micro', amount: '0.000001', atSeconds: 1, retryOffsetsSeconds: [1, 2, 3] },
+    ];
+    const input = JSON.stringify(plan);
+    const report = JSON.parse(run(['-', '--json'], input).stdout);
+    assert.deepEqual(report.withRetries.unrepresentableLimits, ['--max-total-amount']);
+    assert.equal(report.retryBudget.nextGuaranteeShortfall, '0.000001');
+    assert.equal(report.retryBudget.nextGuaranteeRepresentable, possible);
+    const result = run(['-'], input);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.includes('One more guaranteed in-window retry requires'), possible);
+    assert.equal(result.stdout.includes('Next retry guarantee exceeds'), !possible);
+  }
+});

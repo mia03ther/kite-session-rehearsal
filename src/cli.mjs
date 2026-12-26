@@ -59,7 +59,9 @@ function summary(report) {
     lines.push('After baseline: ' + retryBudget.headroom + ' USDC available. Budget covers any ' +
       retryBudget.guaranteedCount + ' of ' + retryBudget.inWindow + ' in-window retries. ' +
       retryBudget.expired + ' outside the session.');
-    if (retryBudget.nextGuaranteeShortfall !== null) {
+    if (retryBudget.nextGuaranteeRepresentable === false) {
+      lines.push('Next retry guarantee exceeds the --max-total-amount format limit.');
+    } else if (retryBudget.nextGuaranteeShortfall !== null) {
       lines.push('One more guaranteed in-window retry requires ' +
         retryBudget.nextGuaranteeShortfall + ' USDC more in total budget.');
     }

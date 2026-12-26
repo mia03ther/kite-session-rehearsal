@@ -96,9 +96,12 @@ function retryBudget(events, limits) {
     guaranteedCount++;
   }
   // The first unaffordable prefix determines the next worst-case guarantee.
-  const nextGuaranteeShortfall = guaranteedCount === prices.length
-    ? null : decimal(prices[guaranteedCount] - spare);
-  return { headroom, inWindow: prices.length, expired, guaranteedCount, nextGuaranteeShortfall };
+  const gap = guaranteedCount === prices.length ? null : prices[guaranteedCount] - spare;
+  return {
+    headroom, inWindow: prices.length, expired, guaranteedCount,
+    nextGuaranteeShortfall: gap === null ? null : decimal(gap),
+    nextGuaranteeRepresentable: gap === null ? null : limits.total + gap <= maxSessionUnits,
+  };
 }
 
 export function rehearse(plan) {

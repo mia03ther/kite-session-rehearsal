@@ -60,7 +60,11 @@ list describes format compatibility only and says nothing about live approval.
 3. For each attempt, check expiry first, then the individual limit, then the remaining total. An attempt at exactly the expiry second is outside the window. An amount equal to either monetary limit fits.
 4. Save the first block with its one-based attempt number and budget immediately beforehand. `totalDemand` includes every requested amount, even when blocked. It does not describe funds transferred.
 
-When the baseline fits, `retryBudget.nextGuaranteeShortfall` gives the extra total budget in USDC needed to guarantee any one additional in-window retry beyond the current guaranteed count. It is null when all in-window retries fit, including when there are none. It excludes expired retries. For retry prices of 0.10, 0.07 and 0.03 with 0.15 spare, any one fits. Guaranteeing any two requires 0.02 more, even though the cheapest pair already fits. The gap is mathematical and may exceed the supported session limit.
+When the baseline fits, `retryBudget.nextGuaranteeShortfall` gives the extra total budget in USDC needed to guarantee any one additional in-window retry beyond the current guaranteed count. It is null when all in-window retries fit, including when there are none. It excludes expired retries. For retry prices of 0.10, 0.07 and 0.03 with 0.15 spare, any one fits. Guaranteeing any two requires 0.02 more, even though the cheapest pair already fits. The gap is mathematical. Check `retryBudget.nextGuaranteeRepresentable` before applying it.
+This field is true if the current total plus the gap fits the 30-whole-digit,
+six-decimal limit, false if it exceeds that limit, and null when no additional
+in-window retry remains. A single extra guarantee may still fit even when the
+full schedule exceeds the format limit.
 
 If the baseline fits, subtract its total and sort in-window retry prices from highest to lowest. The largest affordable prefix gives `guaranteedCount`. Every subset of that size costs at most the prefix. If a longer prefix exists and exceeds the budget, it is a counterexample for the next size. This is a conservative bound over arbitrary subsets, independent of whether a particular retry policy can generate every subset.
 

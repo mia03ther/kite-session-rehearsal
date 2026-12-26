@@ -38,7 +38,7 @@ test('an expired retry is excluded from the budget guarantee', () => {
   plan.calls[0].retryOffsetsSeconds.push(3600);
   const report = rehearse(plan);
   assert.equal(report.withRetries.firstBlock.reason, 'expired');
-  assert.deepEqual(report.retryBudget, { headroom: '0.45', inWindow: 2, expired: 1, guaranteedCount: 2, nextGuaranteeShortfall: null });
+  assert.deepEqual(report.retryBudget, { headroom: '0.45', inWindow: 2, expired: 1, guaranteedCount: 2, nextGuaranteeShortfall: null, nextGuaranteeRepresentable: null });
 });
 
 test('there is no retry guarantee if the original calls already fail', () => {
