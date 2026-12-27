@@ -87,6 +87,24 @@ function retryBudget(events, limits) {
     else prices.push(event.amount);
   }
   const headroom = decimal(spare);
+  // Prices are still chronological. A retry that itself fails the total
+  // check cannot consume money reserved for later first attempts.
+  let firstReserveBreach = null;
+  let available = spare;
+  let balance = limits.total;
+  for (const event of events) {
+    if (event.atSeconds >= limits.ttlSeconds || event.amount > balance) break;
+    balance -= event.amount;
+    if (event.attempt === 1) continue;
+    if (event.amount > available) {
+      firstReserveBreach = {
+        id: event.id, attempt: event.attempt, atSeconds: event.atSeconds,
+        deficit: decimal(event.amount - available),
+      };
+      break;
+    }
+    available -= event.amount;
+  }
   // If the k most expensive in-window retries fit, every k-retry subset fits.
   prices.sort((a, b) => a === b ? 0 : a > b ? -1 : 1);
   // The cheapest k retries minimize cost for a given count. Walk the same
@@ -107,7 +125,7 @@ function retryBudget(events, limits) {
   // The first unaffordable prefix determines the next worst-case guarantee.
   const gap = guaranteedCount === prices.length ? null : prices[guaranteedCount] - spare;
   return {
-    headroom, inWindow: prices.length, expired, guaranteedCount, maxAffordableCount,
+    headroom, firstReserveBreach, inWindow: prices.length, expired, guaranteedCount, maxAffordableCount,
     nextGuaranteeShortfall: gap === null ? null : decimal(gap),
     nextGuaranteeRepresentable: gap === null ? null : limits.total + gap <= maxSessionUnits,
   };

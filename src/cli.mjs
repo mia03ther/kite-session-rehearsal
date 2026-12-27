@@ -59,6 +59,11 @@ function summary(report) {
     lines.push('After baseline: ' + retryBudget.headroom + ' USDC available. Budget covers any ' +
       retryBudget.guaranteedCount + ' of ' + retryBudget.inWindow + ' in-window retries. ' +
       retryBudget.expired + ' outside the session.');
+    const breach = retryBudget.firstReserveBreach;
+    if (breach) {
+      lines.push('Retry ' + breach.id + ' #' + breach.attempt + ' at +' + breach.atSeconds +
+        's leaves later first attempts short by ' + breach.deficit + ' USDC.');
+    }
     if (retryBudget.maxAffordableCount > retryBudget.guaranteedCount) {
       lines.push('Cheapest combination fits ' + retryBudget.maxAffordableCount +
         ' in-window ' + (retryBudget.maxAffordableCount === 1 ? 'retry' : 'retries') + ' (best case only).');

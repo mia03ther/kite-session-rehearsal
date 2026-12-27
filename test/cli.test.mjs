@@ -105,3 +105,25 @@ test('the next retry can fit the format even when the whole schedule cannot', ()
     assert.equal(result.stdout.includes('Next retry guarantee exceeds'), !possible);
   }
 });
+
+test('an accepted retry can consume the reserve before a later first attempt fails', () => {
+  const plan = JSON.parse(example);
+  const early = { id: 'early', amount: '0.3', atSeconds: 0, retryOffsetsSeconds: [5, 10] };
+  const late = { id: 'late', amount: '0.2', atSeconds: 10 };
+  plan.calls = [early, late];
+  const report = () => JSON.parse(run(['-', '--json'], JSON.stringify(plan)).stdout);
+  const result = report();
+  assert.deepEqual(result.retryBudget.firstReserveBreach,
+    { id: 'early', attempt: 3, atSeconds: 10, deficit: '0.1' });
+  assert.equal(result.withRetries.firstBlock.id, 'late');
+  assert.match(run(['-'], JSON.stringify(plan)).stdout, /Retry early #3 at [+]10s leaves later first attempts short by 0[.]1 USDC/);
+  plan.calls.reverse();
+  assert.equal(report().retryBudget.firstReserveBreach, null);
+  assert.equal(report().withRetries.firstBlock.id, 'early');
+  plan.calls.reverse();
+  early.retryOffsetsSeconds = [5, 3600];
+  assert.equal(report().retryBudget.firstReserveBreach, null);
+  early.retryOffsetsSeconds = [5, 10];
+  late.amount = '0.1';
+  assert.equal(report().retryBudget.firstReserveBreach, null);
+});

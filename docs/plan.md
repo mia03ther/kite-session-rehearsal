@@ -66,6 +66,14 @@ six-decimal limit, false if it exceeds that limit, and null when no additional
 in-window retry remains. A single extra guarantee may still fit even when the
 full schedule exceeds the format limit.
 
+When the baseline fits, `retryBudget.firstReserveBreach` identifies the first
+accepted retry that leaves too little for remaining first attempts. Its
+`deficit` is the USDC gap at that instant, excluding future retries. This can
+precede the actual rejection in `withRetries.firstBlock`. Ties follow input
+order. A rejected or expired retry never spends the reserve. The field is null
+when no accepted retry crosses that boundary. The simulation does not reorder
+or skip attempts.
+
 The best-case bound `retryBudget.maxAffordableCount` counts the cheapest
 in-window retries that fit after reserving every first attempt. For example,
 with 0.45 USDC spare and retry prices 0.30, 0.30 and 0.15, any single retry

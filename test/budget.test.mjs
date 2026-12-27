@@ -41,7 +41,7 @@ test('an expired retry is excluded from the budget guarantee', () => {
   plan.calls[0].retryOffsetsSeconds.push(3600);
   const report = rehearse(plan);
   assert.equal(report.withRetries.firstBlock.reason, 'expired');
-  assert.deepEqual(report.retryBudget, { headroom: '0.45', inWindow: 2, expired: 1, guaranteedCount: 2, maxAffordableCount: 2, nextGuaranteeShortfall: null, nextGuaranteeRepresentable: null });
+  assert.deepEqual(report.retryBudget, { headroom: '0.45', firstReserveBreach: null, inWindow: 2, expired: 1, guaranteedCount: 2, maxAffordableCount: 2, nextGuaranteeShortfall: null, nextGuaranteeRepresentable: null });
 });
 
 test('there is no retry guarantee if the original calls already fail', () => {
@@ -77,4 +77,33 @@ test('an expired cheap retry cannot inflate the best case or displace a first at
   assert.equal(report.withRetries.firstBlock.id, 'large');
   plan.sessionArgv[index] = '0.300001';
   assert.equal(rehearse(plan).retryBudget.maxAffordableCount, 0);
+});
+
+test('the first reserve breach stays exact when later retries increase the deficit', () => {
+  const plan = example();
+  const index = plan.sessionArgv.indexOf('--max-total-amount') + 1;
+  plan.sessionArgv[index] = '0.600001';
+  plan.calls = [
+    { id: 'early', amount: '0.000001', atSeconds: 0, retryOffsetsSeconds: [1, 2] },
+    { id: 'later', amount: '0.3', atSeconds: 3 },
+    { id: 'last', amount: '0.3', atSeconds: 4 },
+  ];
+  const report = rehearse(plan);
+  assert.deepEqual(report.retryBudget.firstReserveBreach,
+    { id: 'early', attempt: 2, atSeconds: 1, deficit: '0.000001' });
+  assert.equal(report.withRetries.firstBlock.id, 'last');
+  assert.equal(report.withRetries.shortfall.total, '0.000002');
+});
+
+test('a blocked retry stops the simulation before a cheaper retry can consume reserves', () => {
+  const plan = example();
+  plan.sessionArgv[plan.sessionArgv.indexOf('--max-total-amount') + 1] = '0.5';
+  plan.calls = [
+    { id: 'first', amount: '0.3', atSeconds: 0, retryOffsetsSeconds: [1] },
+    { id: 'cheap', amount: '0.1', atSeconds: 0, retryOffsetsSeconds: [2] },
+    { id: 'later', amount: '0.1', atSeconds: 3 },
+  ];
+  const report = rehearse(plan);
+  assert.equal(report.withRetries.firstBlock.id, 'first');
+  assert.equal(report.retryBudget.firstReserveBreach, null);
 });
