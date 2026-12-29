@@ -87,6 +87,38 @@ function retryBudget(events, limits) {
     else prices.push(event.amount);
   }
   const headroom = decimal(spare);
+  // Simulate a separate policy. A skipped retry spends nothing, so a
+  // cheaper retry from another call may still fit later in the window.
+  let remaining = spare;
+  const skipped = [];
+  let nextIncrease = null;
+  for (const { id, attempt, atSeconds, amount } of events) {
+    if (atSeconds >= limits.ttlSeconds) break;
+    if (attempt === 1) continue;
+    if (amount <= remaining) remaining -= amount;
+    else {
+      const gap = amount - remaining;
+      skipped.push({ id, attempt, atSeconds, shortfall: decimal(gap) });
+      if (nextIncrease === null || gap < nextIncrease) nextIncrease = gap;
+    }
+  }
+  // Until the smallest gap is reached every earlier decision is unchanged.
+  // At that threshold a newly affordable retry can displace cheaper ones.
+  let nextBudgetChange = null;
+  if (nextIncrease !== null && limits.total + nextIncrease <= maxSessionUnits) {
+    let funds = spare + nextIncrease;
+    let acceptedCount = 0;
+    for (const price of prices) {
+      if (price > funds) continue;
+      funds -= price;
+      acceptedCount++;
+    }
+    nextBudgetChange = { increase: decimal(nextIncrease), acceptedCount };
+  }
+  const reserveFirst = {
+    nextBudgetChange,
+    acceptedCount: prices.length - skipped.length, remaining: decimal(remaining), skipped,
+  };
   // Prices are still chronological. A retry that itself fails the total
   // check cannot consume money reserved for later first attempts.
   let firstReserveBreach = null;
@@ -125,7 +157,7 @@ function retryBudget(events, limits) {
   // The first unaffordable prefix determines the next worst-case guarantee.
   const gap = guaranteedCount === prices.length ? null : prices[guaranteedCount] - spare;
   return {
-    headroom, firstReserveBreach, inWindow: prices.length, expired, guaranteedCount, maxAffordableCount,
+    headroom, reserveFirst, firstReserveBreach, inWindow: prices.length, expired, guaranteedCount, maxAffordableCount,
     nextGuaranteeShortfall: gap === null ? null : decimal(gap),
     nextGuaranteeRepresentable: gap === null ? null : limits.total + gap <= maxSessionUnits,
   };

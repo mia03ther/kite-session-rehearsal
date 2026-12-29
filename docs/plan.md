@@ -66,6 +66,26 @@ six-decimal limit, false if it exceeds that limit, and null when no additional
 in-window retry remains. A single extra guarantee may still fit even when the
 full schedule exceeds the format limit.
 
+### Reserving first attempts
+
+If the baseline fits, `retryBudget.reserveFirst` simulates reserving all initial
+charges before considering retries in chronological order. Ties follow input
+order. Each affordable retry reduces the remaining USDC. A skipped retry costs
+nothing, so a cheaper retry can still fit later. The `skipped` list identifies
+each skipped in-window attempt and the amount missing at that instant. Do not
+sum these shortfalls. Expired retries are counted separately in `expired`.
+
+With 0.30 USDC spare and retries costing 0.30, 0.15 and 0.15 in order, this
+policy keeps the first retry. The cheapest combination would keep two.
+The smallest additional total that changes which retries run is reported in
+`reserveFirst.nextBudgetChange.increase`. Its `acceptedCount` comes from replaying
+the chronological policy at that threshold. The field is null if nothing was
+skipped or the new total exceeds the amount format. With 0.299999 spare and
+prices 0.30, 0.10, 0.10, adding 0.000001 USDC lets the first retry use the
+entire allowance. The CLI warns when this reduces the count from two to one.
+This is an offline comparison. It does not change the original schedule,
+the first rejection or the exit status.
+
 When the baseline fits, `retryBudget.firstReserveBreach` identifies the first
 accepted retry that leaves too little for remaining first attempts. Its
 `deficit` is the USDC gap at that instant, excluding future retries. This can

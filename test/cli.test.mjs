@@ -37,6 +37,9 @@ test('the failing example reports the first blocked retry on stdin and by path',
   assert.equal(report.retryBudget.guaranteedCount, 1);
   assert.equal(report.retryBudget.maxAffordableCount, 2);
   const summary = run(['-'], example);
+  assert.equal(summary.status, 1);
+  assert.match(summary.stdout, /Reserve first attempts: keep 2 of 3 in-window retries/);
+  assert.match(summary.stdout, /Skip forecast #3 at [+]40s/);
   assert.match(summary.stdout, /Cheapest combination fits 2 in-window retries/);
   assert.doesNotMatch(piped.stdout, /Build a local forecast/);
 });
@@ -99,6 +102,8 @@ test('the next retry can fit the format even when the whole schedule cannot', ()
     assert.deepEqual(report.withRetries.unrepresentableLimits, ['--max-total-amount']);
     assert.equal(report.retryBudget.nextGuaranteeShortfall, '0.000001');
     assert.equal(report.retryBudget.nextGuaranteeRepresentable, possible);
+    assert.deepEqual(report.retryBudget.reserveFirst.nextBudgetChange,
+      possible ? { increase: '0.000001', acceptedCount: 2 } : null);
     const result = run(['-'], input);
     assert.equal(result.status, 1);
     assert.equal(result.stdout.includes('One more guaranteed in-window retry requires'), possible);
@@ -126,4 +131,20 @@ test('an accepted retry can consume the reserve before a later first attempt fai
   early.retryOffsetsSeconds = [5, 10];
   late.amount = '0.1';
   assert.equal(report().retryBudget.firstReserveBreach, null);
+});
+
+test('one extra micro-USDC can displace two cheaper retries', () => {
+  const plan = JSON.parse(example);
+  plan.calls = ['0.3', '0.1', '0.1'].map((amount, i) => ({
+    id: 'c' + i, amount, atSeconds: 0, retryOffsetsSeconds: [i + 1],
+  }));
+  const index = plan.sessionArgv.indexOf('--max-total-amount') + 1;
+  const replay = () => JSON.parse(run(['-', '--json'], JSON.stringify(plan)).stdout).retryBudget.reserveFirst;
+  plan.sessionArgv[index] = '0.799999';
+  const before = replay();
+  assert.equal(before.acceptedCount, 2);
+  assert.deepEqual(before.nextBudgetChange, { increase: '0.000001', acceptedCount: 1 });
+  assert.match(run(['-'], JSON.stringify(plan)).stdout, /adding 0[.]000001 USDC reduces retries kept in time order from 2 to 1/);
+  plan.sessionArgv[index] = '0.8';
+  assert.equal(replay().acceptedCount, 1);
 });

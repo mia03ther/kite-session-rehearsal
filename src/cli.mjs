@@ -59,9 +59,24 @@ function summary(report) {
     lines.push('After baseline: ' + retryBudget.headroom + ' USDC available. Budget covers any ' +
       retryBudget.guaranteedCount + ' of ' + retryBudget.inWindow + ' in-window retries. ' +
       retryBudget.expired + ' outside the session.');
+    const policy = retryBudget.reserveFirst;
+    if (policy.skipped.length) {
+      lines.push('Reserve first attempts: keep ' + policy.acceptedCount + ' of ' +
+        retryBudget.inWindow + ' in-window retries, leaving ' + policy.remaining + ' USDC.');
+      for (const skip of policy.skipped) {
+        lines.push('  Skip ' + skip.id + ' #' + skip.attempt + ' at +' + skip.atSeconds +
+          's (short by ' + skip.shortfall + ' USDC).');
+      }
+    }
+    const change = policy.nextBudgetChange;
+    if (change && change.acceptedCount < policy.acceptedCount) {
+      lines.push('Budget warning: adding ' + change.increase +
+        ' USDC reduces retries kept in time order from ' + policy.acceptedCount +
+        ' to ' + change.acceptedCount + '.');
+    }
     const breach = retryBudget.firstReserveBreach;
     if (breach) {
-      lines.push('Retry ' + breach.id + ' #' + breach.attempt + ' at +' + breach.atSeconds +
+      lines.push('Original schedule: Retry ' + breach.id + ' #' + breach.attempt + ' at +' + breach.atSeconds +
         's leaves later first attempts short by ' + breach.deficit + ' USDC.');
     }
     if (retryBudget.maxAffordableCount > retryBudget.guaranteedCount) {

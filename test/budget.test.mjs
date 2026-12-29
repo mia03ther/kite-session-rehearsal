@@ -41,7 +41,7 @@ test('an expired retry is excluded from the budget guarantee', () => {
   plan.calls[0].retryOffsetsSeconds.push(3600);
   const report = rehearse(plan);
   assert.equal(report.withRetries.firstBlock.reason, 'expired');
-  assert.deepEqual(report.retryBudget, { headroom: '0.45', firstReserveBreach: null, inWindow: 2, expired: 1, guaranteedCount: 2, maxAffordableCount: 2, nextGuaranteeShortfall: null, nextGuaranteeRepresentable: null });
+  assert.deepEqual(report.retryBudget, { headroom: '0.45', reserveFirst: { nextBudgetChange: null, acceptedCount: 2, remaining: '0', skipped: [] }, firstReserveBreach: null, inWindow: 2, expired: 1, guaranteedCount: 2, maxAffordableCount: 2, nextGuaranteeShortfall: null, nextGuaranteeRepresentable: null });
 });
 
 test('there is no retry guarantee if the original calls already fail', () => {
@@ -106,4 +106,70 @@ test('a blocked retry stops the simulation before a cheaper retry can consume re
   const report = rehearse(plan);
   assert.equal(report.withRetries.firstBlock.id, 'first');
   assert.equal(report.retryBudget.firstReserveBreach, null);
+});
+
+test('reserve-first skips an expensive retry and spends the exact remainder later', () => {
+  const plan = example();
+  plan.calls = [
+    { id: 'large', amount: '0.3', atSeconds: 0, retryOffsetsSeconds: [1, 3600] },
+    { id: 'small', amount: '0.1', atSeconds: 0, retryOffsetsSeconds: [2] },
+    { id: 'late', amount: '0.2', atSeconds: 3 },
+  ];
+  plan.sessionArgv[plan.sessionArgv.indexOf('--max-total-amount') + 1] = '0.7';
+  const report = rehearse(plan);
+  assert.deepEqual(report.retryBudget.reserveFirst, {
+    nextBudgetChange: { increase: '0.2', acceptedCount: 1 },
+    acceptedCount: 1, remaining: '0',
+    skipped: [{ id: 'large', attempt: 2, atSeconds: 1, shortfall: '0.2' }],
+  });
+  assert.equal(report.retryBudget.expired, 1);
+  assert.equal(report.withRetries.firstBlock.id, 'small');
+});
+
+test('reserve-first honors input order for ties instead of maximizing count', () => {
+  const plan = example();
+  plan.calls = ['0.3', '0.15', '0.15'].map((amount, i) => ({
+    id: 'sensor-' + i, amount, atSeconds: 0, retryOffsetsSeconds: [1],
+  }));
+  plan.sessionArgv[plan.sessionArgv.indexOf('--max-total-amount') + 1] = '0.9';
+  const { retryBudget } = rehearse(plan);
+  assert.equal(retryBudget.reserveFirst.acceptedCount, 1);
+  assert.equal(retryBudget.maxAffordableCount, 2);
+  plan.calls.reverse();
+  assert.equal(rehearse(plan).retryBudget.reserveFirst.acceptedCount, 2);
+});
+
+test('next budget change matches exhaustive replay at every micro-USDC step', () => {
+  const plan = example();
+  const index = plan.sessionArgv.indexOf('--max-total-amount') + 1;
+  const amount = units => '0.' + String(units).padStart(6, '0');
+  const prices = [1, 2, 3, 4];
+
+  for (const a of prices) for (const b of prices) for (const c of prices) {
+    const costs = [a, b, c];
+    const baseline = a + b + c;
+    plan.calls = costs.map((cost, i) => ({
+      id: 'call-' + i, amount: amount(cost), atSeconds: 0, retryOffsetsSeconds: [i + 1],
+    }));
+
+    // Compare identities too: one retry may replace another without changing the count.
+    const outcomes = Array.from({ length: baseline + 1 }, (_, spare) => {
+      let balance = spare;
+      return costs.map(cost => {
+        if (cost > balance) return false;
+        balance -= cost;
+        return true;
+      });
+    });
+    for (const [spare, current] of outcomes.entries()) {
+      const next = outcomes.findIndex((candidate, i) =>
+        i > spare && candidate.some((kept, j) => kept !== current[j]));
+      plan.sessionArgv[index] = amount(baseline + spare);
+      const policy = rehearse(plan).retryBudget.reserveFirst;
+      const expected = next === -1 ? null : {
+        increase: amount(next - spare), acceptedCount: outcomes[next].filter(Boolean).length,
+      };
+      assert.deepEqual(policy.nextBudgetChange, expected, JSON.stringify({ costs, spare }));
+    }
+  }
 });
