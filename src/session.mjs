@@ -6,6 +6,9 @@ const flags = new Set([
 
 export class PlanError extends Error {}
 
+// Session money flags accept 30 whole digits and six fractional digits.
+export const maxSessionUnits = 10n ** 36n - 1n;
+
 export function units(value, field) {
   if (typeof value !== 'string' || !/^(0|[1-9]\d{0,29})(?:\.\d{1,6})?$/.test(value)) {
     throw new PlanError(field + ' requires a positive decimal string with up to six fractional digits');
